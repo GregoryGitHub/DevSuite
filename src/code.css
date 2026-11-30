@@ -26,7 +26,8 @@
 
 .ce-gutter,
 .ce-hl,
-.ce-input {
+.ce-input,
+.ce-measure {
   font-family: var(--nt-mono) !important;
   font-size: var(--ce-font-size);
   line-height: var(--ce-line);
@@ -133,6 +134,44 @@
 
 .ce-input::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Cursores extras (codeEditorKeys.js): por baixo do texto realçado. */
+.ce-multi {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ce-msel {
+  position: absolute;
+  background: color-mix(in srgb, var(--nt-yellow) 30%, transparent);
+}
+
+.ce-mcaret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--nt-text);
+  animation: ce-blink 1.06s steps(1) infinite;
+}
+
+.ce-multi.blur .ce-mcaret {
+  display: none;
+}
+
+@keyframes ce-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.ce-measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
 }
 
 /* Variáveis {{x}} dentro do editor: só fundo/contorno (não altera a largura do texto). */

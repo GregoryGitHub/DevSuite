@@ -3573,3 +3573,11 @@ summary.dbp-ptitle {
   line-height: 1.4;
   color: var(--nt-text-2);
 }
+
+/* Console: "Limpar" à direita das abas de resultado (só na Saída). */
+.dbc-rtabs .dbc-clear {
+  align-self: center;
+  height: 22px;
+  font-size: 11px;
+  flex-shrink: 0;
+}

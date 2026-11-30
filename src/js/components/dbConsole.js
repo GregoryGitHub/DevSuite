@@ -63,6 +63,8 @@ export function createConsoleTab(ctx, tab, doc) {
       syncModified();
     },
     skipKey: (e) => complete?.isOpen(),
+    // Ctrl+Shift+L = "Explicar e executar" aqui (todas as ocorrências fica no Ctrl+F2).
+    reserved: (e) => lang.supportsPlan && e.key.toLowerCase() === "l",
   });
   const complete = lang.attachComplete(editor, {
     getSource: () => ctx.completions(conn(), doc.database),
@@ -132,8 +134,19 @@ export function createConsoleTab(ctx, tab, doc) {
 
   // ---------- Barra ----------
 
-  const runBtn = el("button.dbt-run", { type: "button", title: "Executar comando sob o cursor ou seleção (Ctrl+Enter)", onclick: () => run("current") }, icon("fa-solid fa-play"), el("span", {}, "Executar"));
-  const runAllBtn = el("button.dbt-btn", { type: "button", title: "Executar script inteiro (Ctrl+Shift+Enter)", onclick: () => run("all") }, icon("fa-solid fa-forward"));
+  // Um botão só: com seleção executa só a seleção; sem seleção, o script inteiro.
+  const runBtn = el(
+    "button.dbt-run",
+    {
+      type: "button",
+      title: "Executar a seleção ou, sem seleção, o script inteiro\nCtrl+Enter: comando sob o cursor · Ctrl+Shift+Enter: script inteiro",
+      // mousedown não tira o foco do editor (a seleção continua visível)
+      onmousedown: (e) => e.preventDefault(),
+      onclick: () => run("all"),
+    },
+    icon("fa-solid fa-play"),
+    el("span", {}, "Executar"),
+  );
   const cancelBtn = el("button.dbt-btn", { type: "button", title: "Cancelar", disabled: true, onclick: cancel }, icon("fa-solid fa-stop"));
   const saveBtn = el("button.dbt-btn.dbt-save", { type: "button", title: "Salvar consulta (Ctrl+S)", onclick: () => saveQuery() }, icon("fa-regular fa-bookmark"));
   const saveMenuBtn = el("button.dbt-btn.dbt-split", { type: "button", title: "Consulta salva", onclick: (e) => saveMenu(e.currentTarget) }, icon("fa-solid fa-chevron-down"));
@@ -164,13 +177,17 @@ export function createConsoleTab(ctx, tab, doc) {
   const tx = txControls({ getMode: () => txMode, setMode: (m) => (txMode = m), getCount: () => tranCount, run: runTx });
   const txSep = el("span.dbt-sep");
   if (!lang.supportsTx) tx.root.hidden = txSep.hidden = true;
-  const toolbar = el("div.dbt-toolbar", {}, runBtn, runAllBtn, cancelBtn, planSep, explainBtn, analyzeBtn, statsBtn, el("span.dbt-sep"), dbBtn, txSep, tx.root, el("span.dbt-sep"), limitSel, el("span.hx-flex"), saveBtn, saveMenuBtn);
+  const toolbar = el("div.dbt-toolbar", {}, runBtn, cancelBtn, planSep, explainBtn, analyzeBtn, statsBtn, el("span.dbt-sep"), dbBtn, txSep, tx.root, el("span.dbt-sep"), limitSel, el("span.hx-flex"), saveBtn, saveMenuBtn);
 
   // ---------- Resultados ----------
 
   const resTabs = el("div.dbc-rtabs");
   const resBody = el("div.dbc-rbody");
   const output = el("div.dbc-output");
+  output.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    ctx.showMenu(e.clientX, e.clientY, [{ label: "Limpar saída", icon: "fa-solid fa-eraser", disabled: !messages.length, run: clearOutput }]);
+  });
   const resPane = el("div.dbc-results", {}, resTabs, resBody);
   const splitter = el("div.dbc-split", { title: "Arraste para redimensionar" });
   const editorPane = el("div.dbc-editor", {}, editor.root);
@@ -235,6 +252,19 @@ export function createConsoleTab(ctx, tab, doc) {
         el("span", {}, "Saída"),
       ),
     );
+    if (activeResult === "output") {
+      resTabs.append(
+        el("span.hx-flex"),
+        el("button.dbt-btn.dbc-clear", { type: "button", title: "Limpar a saída", disabled: !messages.length, onclick: clearOutput }, icon("fa-solid fa-eraser"), el("span", {}, "Limpar")),
+      );
+    }
+  }
+
+  /** Apaga o histórico da Saída deste console (o log de consultas continua). */
+  function clearOutput() {
+    messages = [];
+    output.innerHTML = "";
+    renderResultTabs();
   }
 
   function showResult(i) {
@@ -562,7 +592,7 @@ export function createConsoleTab(ctx, tab, doc) {
   }
 
   function updateToolbar() {
-    runBtn.disabled = runAllBtn.disabled = explainBtn.disabled = analyzeBtn.disabled = root.classList.contains("running");
+    runBtn.disabled = explainBtn.disabled = analyzeBtn.disabled = root.classList.contains("running");
     statsBtn.classList.toggle("on", !!doc.stats);
     cancelBtn.disabled = !root.classList.contains("running");
     dbBtn.innerHTML = "";

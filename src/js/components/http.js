@@ -42,6 +42,7 @@ import {
 } from "./httpDialogs.js";
 import { enterDesktopMode, exitDesktopMode, minimizeWindow, toggleMaximize } from "./windowMode.js";
 import { registerApp } from "../appLifecycle.js";
+import { initHttpTabs, syncTabs, keepTab, openTabKept, closeActiveTab, cycleTab, renderTabs } from "./httpTabs.js";
 
 // "HTTP" tab: a Postman-like client laid out like the Notes tab
 // (tray = stacked Collections → List → Request, desktop = 3 columns).
@@ -330,6 +331,7 @@ async function sendCurrent() {
     onUpdate: () => {
       if (currentKey() === key) renderResponse(responses.get(key));
       queueListRender();
+      renderTabs();
     },
   });
 }
@@ -348,6 +350,30 @@ function selectItem(id, { openEditor = true } = {}) {
     ui.side = responses.get(currentKey())?.response ? ui.side : "request";
   }
   renderHttp();
+}
+
+/** Aba clicada (ou a vizinha de uma aba fechada; null = nenhuma). */
+function activateTab(id) {
+  if (saveTimer) flushSave();
+  const req = id == null ? null : findReq(id);
+  if (req && inHistory()) {
+    ui.scope = `c:${req.collection_id}`;
+    ui.query = "";
+    searchInputs.forEach((i) => (i.value = ""));
+  }
+  ui.selectedId = req ? id : null;
+  renderHttp();
+}
+
+/** "Mostrar na coleção": abre a coleção da requisição na lista e rola até ela. */
+function revealRequest(id) {
+  const req = findReq(id);
+  if (!req) return;
+  ui.selectedId = id;
+  const coll = findColl(req.collection_id);
+  if (coll) expandFolder(coll, req.folder_id);
+  setScope(`c:${req.collection_id}`);
+  requestAnimationFrame(() => listEl.querySelector(`.hx-item[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" }));
 }
 
 function setScope(scope) {
@@ -381,6 +407,7 @@ function createRequest({ collectionId = targetCollectionId(), folderId = 0, fiel
     searchInputs.forEach((i) => (i.value = ""));
   }
   saveSoon();
+  openTabKept(req.id);
   selectItem(req.id);
   if (!fields.url) requestAnimationFrame(focusUrl);
   return req;
@@ -392,6 +419,7 @@ function duplicateRequest(id) {
   const copyReq = normalizeRequest({ ...clone(src), id: uid(), name: `${src.name} (cópia)`, created_at: Date.now(), updated_at: Date.now() });
   data().requests.splice(data().requests.indexOf(src) + 1, 0, copyReq);
   saveSoon();
+  openTabKept(copyReq.id);
   selectItem(copyReq.id);
 }
 
@@ -599,6 +627,7 @@ function saveHistoryToCollection() {
   if (entry) responses.set(`r:${req.id}`, entry);
   saveSoon();
   ui.scope = `c:${collectionId}`;
+  openTabKept(req.id);
   selectItem(req.id);
   toast(`Salva em "${coll.name}"`);
 }
@@ -658,6 +687,7 @@ function handleImport(result) {
     data().requests.push(req);
     saveSoon();
     ui.scope = `c:${req.collection_id}`;
+    openTabKept(req.id);
     selectItem(req.id);
     toast("Requisição importada");
   } else if (result.kind === "postman") {
@@ -897,7 +927,10 @@ function renderRequestItem(req, { showColl = false } = {}) {
     selectItem(req.id);
     if (state.desktopMode) listEl.focus({ preventScroll: true });
   });
-  item.addEventListener("dblclick", () => focusName());
+  item.addEventListener("dblclick", () => {
+    keepTab(req.id);
+    focusName();
+  });
   item.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     showRequestMenu(e.clientX, e.clientY, req);
@@ -1253,6 +1286,7 @@ export function renderHttp() {
   renderChrome();
   renderEditor();
   renderEnvPills();
+  syncTabs(inHistory() ? null : ui.selectedId);
 }
 
 // ---------- Menus ----------
@@ -1490,6 +1524,15 @@ function handleGlobalKeydown(e) {
     e.preventDefault();
     return currentKey() && inflight.has(currentKey()) ? cancelCurrent() : sendCurrent();
   }
+  // Abas abertas (desktop): Ctrl+W fecha; Ctrl+Tab / Ctrl+PageDown e Ctrl+Shift+Tab / Ctrl+PageUp alternam.
+  if (state.desktopMode && mod && !e.shiftKey && !e.altKey && key === "w") {
+    e.preventDefault();
+    return closeActiveTab();
+  }
+  if (state.desktopMode && mod && !e.altKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
+    e.preventDefault();
+    return cycleTab(e.key === "PageUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1);
+  }
   if (mod && !e.shiftKey && key === "n") {
     e.preventDefault();
     return createRequest();
@@ -1624,7 +1667,11 @@ export function initHttp() {
     onChange: (req, { list }) => {
       req.updated_at = Date.now();
       saveSoon();
-      if (list) queueListRender();
+      keepTab(req.id);
+      if (list) {
+        queueListRender();
+        renderTabs();
+      }
     },
     onSend: sendCurrent,
     onCancel: cancelCurrent,
@@ -1641,6 +1688,16 @@ export function initHttp() {
     },
   });
   attachVarAutocomplete(appEl, document.getElementById("hx-suggest"), () => scopeFor(currentRequest()));
+  initHttpTabs({
+    findReq,
+    entryFor: (id) => responses.get(`r:${id}`),
+    activate: activateTab,
+    showMenu,
+    reveal: revealRequest,
+    send: (id) => (activateTab(id), sendCurrent()),
+    duplicate: duplicateRequest,
+    newRequest: () => createRequest(),
+  });
 
   appEl.addEventListener("mousedown", (e) => {
     if (!menuEl.hidden && !e.target.closest("#hx-menu")) closeMenu();

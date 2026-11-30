@@ -44,6 +44,9 @@ todo-rs/
 ├── tests/vault.test.mjs       # Modo cofre das Notas: nomes de arquivo, caminhos de imagens, front-matter (`node tests/vault.test.mjs`)
 ├── tests/mdfile.test.mjs      # .md de fora das Notas: front-matter/CRLF/BOM preservados, URLs de imagem `f/` (`node tests/mdfile.test.mjs`)
 ├── tests/textdiff.test.mjs    # Diff do git das Notas: Myers por linha, palavras, dobras, reverter trecho, merge 3 vias (`node tests/textdiff.test.mjs`)
+├── tests/editops.test.mjs     # Atalhos do VS Code no editor de código: mover/duplicar/excluir linhas, comentar, recuo, Ctrl+D, vários cursores (`node tests/editops.test.mjs`)
+├── tests/scriptcomplete.test.mjs # Autocomplete dos scripts do HTTP: API pm, nomes de variáveis, campos do JSON da resposta (`node tests/scriptcomplete.test.mjs`)
+├── tests/tabs.test.mjs        # Abas abertas do HTTP: pré-visualização, fixar, reordenar, fechar (`node tests/tabs.test.mjs`)
 ├── tests/cli.test.mjs         # CLI: utilitários (pick, SQL somente leitura, prazos, auth), commands.json x handlers, exemplos das skills (`node tests/cli.test.mjs`)
 ├── src/                       # Frontend da Aplicação
 │   ├── index.html             # Estrutura HTML principal (views, modais e barra de navegação)
@@ -98,6 +101,9 @@ todo-rs/
 │       │   ├── httpModel.js   # HTTP: modelo/migração, variáveis {{}}, URL<->params, montagem da requisição
 │       │   ├── httpConvert.js # HTTP: import cURL, snippets de código, import/export Postman v2.1
 │       │   ├── httpScripts.js # HTTP: sandbox dos scripts pre-request/tests (API `pm` + `pm.expect`)
+│       │   ├── scriptComplete.js # HTTP: sugestões dos scripts (árvore da API `pm`, cadeia antes do cursor, variáveis, JSON da última resposta; sem DOM)
+│       │   ├── tabsModel.js   # HTTP: abas abertas (pré-visualização, fixadas à esquerda, mover, fechar; sem DOM)
+│       │   ├── editOps.js     # Editor de código: operações estilo VS Code (linhas, comentário, recuo, ocorrências, edição em vários cursores; sem DOM)
 │       │   ├── jsonRepair.js  # JSON: diagnóstico heurístico + pipeline de reparo, parser tolerante e serializador
 │       │   ├── dbModel.js     # Banco: databases.json (conexões sem segredo, consoles, consultas salvas, abas), connection string ADO/JDBC
 │       │   ├── sqlParams.js   # Parâmetros das consultas (:nome / {{nome}}): achar e substituir por literais do dialeto/mongosh (sem DOM)
@@ -118,6 +124,7 @@ todo-rs/
 │           ├── tasks.js       # Tarefas: board kanban (boards, colunas, cards, drag & drop, filtros, arquivados, barra de foco, atalhos)
 │           ├── taskDetail.js  # Tarefas: detalhe do card (status, prazo, etiquetas, foco/Pomodoro, anotação)
 │           ├── codeEditor.js  # Editor de código (textarea + realce + numeração de linhas + recuo inteligente)
+│           ├── codeEditorKeys.js # Atalhos do VS Code no codeEditor: vários cursores (camada desenhada), Ctrl+D, Alt+↑/↓, Ctrl+/ …
 │           ├── theme.js       # Tema claro/escuro/sistema (botões [data-theme-toggle] e seletor nas Configurações)
 │           ├── notes.js       # Notas: pastas, lista agrupada, busca, lixeira, menus
 │           ├── noteEditor.js  # Editor rico (contenteditable): estilos, listas, checklist, tabelas, colar imagens
@@ -135,12 +142,14 @@ todo-rs/
 │           ├── httpEditor.js  # HTTP: barra de URL, abas da requisição e visualizador da resposta
 │           ├── httpDialogs.js # HTTP: modais (ambientes, coleção, importar, código, runner)
 │           ├── httpWidgets.js # HTTP: tabela chave/valor, auth, autocomplete de variáveis, realce JSON
+│           ├── httpTabs.js    # HTTP (desktop): abas horizontais das requisições abertas (prévia, fixar, arrastar, menu; localStorage `hx-tabs`)
+│           ├── httpScriptComplete.js # HTTP: autocomplete dos editores de script (popup .sqlc do sqlComplete.js)
 │           ├── jsonFormatter.js # Formatter JSON: editor, formatar no lugar, copiar formatado/minificado, opções
 │           ├── modal.js       # Modal compartilhado (HTTP e Banco): createModalHost(overlay)
 │           ├── db.js          # Banco: orquestrador (conexões, abas, log de consultas, menus, atalhos, layout)
 │           ├── dbExplorer.js  # Banco: Database Explorer (árvore lazy conexão → banco → schema → objetos → colunas/chaves)
 │           ├── dbTableTab.js  # Banco: aba de tabela (paginação, WHERE/ORDER BY, edição, Submit/Revert, transação)
-│           ├── dbConsole.js   # Banco: console (Ctrl+Enter, result sets, Saída, cancelar) e aba de DDL
+│           ├── dbConsole.js   # Banco: console (Executar = seleção ou script inteiro, Ctrl+Enter, result sets, Saída com "Limpar", cancelar) e aba de DDL
 │           ├── dbLanguages.js # Banco: adaptadores do console por conexão (SQL | mongosh): divisão, editor, autocomplete
 │           ├── dbMongoTab.js  # Banco: aba de coleção MongoDB (filtro/sort/projeção, edição tipada, JSON)
 │           ├── dbShared.js    # Banco: rodapé com agregados, "copiar como", exportação, controles Tx
@@ -425,6 +434,8 @@ Dados em `rabbit.db` (SQLite, WAL). Senhas no cofre (`rmq:<connId>`). `conn` = `
    - Postman: import mantém a árvore de pastas; a auth de uma pasta vai para as requisições abaixo dela que herdam. Export volta a aninhar (requisições da pasta antes das subpastas, mesma ordem do Runner).
    - Variáveis `{{nome}}` com prioridade local (scripts) > ambiente > coleção > globais, além de dinâmicas (`{{$guid}}`, `{{$timestamp}}`...).
    - Auth "Herdar da coleção" é o padrão das requisições. Colar um cURL na barra de URL substitui a requisição.
+   - **Abas abertas** (só desktop, `httpTabs.js` + `tabsModel.js`, barra `#hx-open-tabs` acima do editor): clicar numa requisição da lista abre em **pré-visualização** (itálico, trocada pela próxima, como no VS Code); editar, duplo clique (lista ou aba) ou fixar a mantém; nova/duplicada/importada/salva do histórico já abre permanente. **Fixadas** ficam à esquerda (ícone de alfinete no lugar do X, separador) e são reordenadas entre si arrastando; as outras também (soltar fora do grupo leva à borda dele). Requisição arrastada da lista para a barra abre ali. Menu: Fixar/Desafixar, Manter aberta, Enviar, Duplicar, Mostrar na coleção, Fechar/outras/à direita/todas (fixadas ficam). Botão do meio fecha; Ctrl+W fecha; Ctrl+Tab/Ctrl+PageDown e Ctrl+Shift+Tab/Ctrl+PageUp alternam. Fechar não apaga a requisição; requisição apagada some das abas (`syncTabs` no `renderHttp`). Item do histórico não vira aba. Ordem/fixadas/prévia no `localStorage` (`hx-tabs`), não no http.json.
+   - **Autocomplete dos scripts** (pre-request/tests, da requisição e da coleção): membros da API `pm` pela cadeia antes do cursor (`pm.response.to.have.`, `pm.expect(x).to.be.`…), nomes de variáveis dentro de `pm.environment.get("…")` e afins, campos do JSON da última resposta em `pm.response.json().` e em variáveis atribuídas dele (`const json = pm.response.json()`). Abre sozinho após "." ou ao digitar; Ctrl+Espaço força. A árvore da API fica em `scriptComplete.js`: ao mudar `httpScripts.js`, atualizar as duas.
    - **Modo bandeja**: pilha Coleções → Lista → Requisição, com alternância Requisição/Resposta. **Modo desktop**: 3 colunas, requisição e resposta divididas por um separador arrastável; o seletor no topo da barra alterna entre Notas, HTTP e JSON.
 
 5. **Formatter JSON**:
@@ -438,6 +449,8 @@ Dados em `rabbit.db` (SQLite, WAL). Senhas no cofre (`rmq:<connId>`). `conn` = `
    - CSS novo deve usar tokens: `rgba(var(--fg-rgb), a)` para camadas translúcidas, `calc(a * var(--shade-k))` no alfa de sombras/poços escuros, `--nt-*`/`--c-*` para superfícies e `--syn-*` para realce. Cores claras específicas de cada app ficam em `theme.css`.
 
 7. **Editor de código**: campos de código (body raw/GraphQL e scripts do HTTP, Formatter JSON, console SQL) usam `codeEditor()`, com numeração de linhas, realce, Tab/Shift+Tab e Enter com recuo.
+   - **Atalhos do VS Code** (`codeEditorKeys.js` + `editOps.js`, em todo `codeEditor`): Ctrl+D (palavra / próxima ocorrência), Ctrl+Shift+L ou Ctrl+F2 (todas as ocorrências; no console SQL o Ctrl+Shift+L é "Explicar e executar", via `opts.reserved`), Ctrl+Alt+↑/↓ (cursor acima/abaixo), Alt+clique (adiciona/remove cursor), Alt+↑/↓ (move linha/bloco), Shift+Alt+↑/↓ (duplica), Ctrl+Shift+K (exclui linha), Ctrl+/ (comenta: `--` SQL, `//` JS/JSON, `#` Python/Bash/YAML/GraphQL; sem atalho em XML), Ctrl+]/Ctrl+[ (recuo), Ctrl+C/X sem seleção = linha inteira, Esc = um cursor só.
+   - **Vários cursores**: o textarea só tem uma seleção (o cursor principal); os extras ficam numa camada `.ce-multi` por baixo do texto (colunas pela largura do caractere, tab = 2). Com extras, digitação (`beforeinput`), Backspace/Delete (Ctrl = palavra), Enter (mantém o recuo), Tab, setas/Home/End (Shift estende, Ctrl = palavra), colar (uma linha por cursor quando a quantidade bate) e recortar/copiar são aplicados aqui numa edição só (`insertText` do trecho todo = um passo no desfazer). Tecla morta/IME entra no principal pelo navegador e é replicada no `compositionend`. Qualquer edição que não passou por aqui (autocomplete, Ctrl+Z, clique sem Alt, `setValue`) volta a um cursor só.
 
 8. **Banco de Dados (cópia do DataGrip)**:
    - **Registros afetados**: toda escrita mostra "(N) registro(s) afetado(s)" na Saída do console e no log (`affectedText`). No SQL Server a contagem vem do DONE de cada comando filtrado por tipo (INSERT/UPDATE/DELETE/MERGE), via `simple_query_counted` do tiberius vendorizado — exata em qualquer script (transação, variáveis, CTE), sem contar SELECT nem atribuições. No MongoDB vem de inserted/modified/deleted.
@@ -447,6 +460,7 @@ Dados em `rabbit.db` (SQLite, WAL). Senhas no cofre (`rmq:<connId>`). `conn` = `
    - Valores sem perder precisão: bigint fora do intervalo seguro, decimal/money e datas chegam como string; binário como `0x…` (truncado em 4 KB → somente leitura).
    - Azure SQL não aceita nomes de três partes: cada banco da árvore usa uma sessão própria; a introspecção roda no banco da sessão.
    - Grid: virtualizado nos dois eixos (só células visíveis viram HTML), filtro/ordenação locais trabalham em índices (`GridModel.view`). Edição só com PK e conexão não somente leitura; o SQL é revisado antes de gravar (`reviewChangesDialog`).
+   - **Console**: um botão "Executar" só — com seleção executa a seleção, sem seleção o script inteiro (o `mousedown` do botão não tira o foco do editor). Ctrl+Enter continua executando o comando sob o cursor (ou a seleção) e Ctrl+Shift+Enter o script inteiro. A Saída tem "Limpar" (à direita das abas de resultado, só com a Saída aberta, e no menu de contexto); o log de consultas não é apagado.
    - Tabelas paginam no servidor (`OFFSET n ROWS FETCH NEXT page+1`); o console limita linhas por result set (excedentes descartados, o lote segue rodando).
    - Cancelar fecha a conexão da aba (o Attention do tiberius deixa a conexão dessincronizada); a sessão é reaberta no próximo comando.
    - **Queda de conexão**: no SQL Server qualquer erro que não seja do servidor (`[código] …`, `is_server_error`) — rede, tempo esgotado, protocolo, sessão "envenenada" por escrita cancelada — marca a sessão como quebrada (todo caminho passa por `fail`/`check`, inclusive `server_info`, introspecção e BEGIN/COMMIT; `db_connect` reabre na hora se a sessão antiga estava quebrada), e o próximo comando reconecta sozinho. O socket tem keepalive TCP (~1 min) para detectar a queda nas sessões sem tempo limite. `db_disconnect` tira as sessões do mapa sem esperar o lock (uma sessão ocupada fecha em segundo plano), então "Desconectar" sempre volta.
@@ -522,6 +536,7 @@ Dados em `rabbit.db` (SQLite, WAL). Senhas no cofre (`rmq:<connId>`). `conn` = `
 - Mantenha o arquivo `src/main.js` apenas para carregar o estado inicial e vincular ouvintes globais.
 - Sempre rode `./build_linux.sh` ou `cargo check` em `src-tauri` para validar alterações no código Rust ou builds.
 - Tarefas: `node tests/kanban.test.mjs`.
+- Editor de código (atalhos do VS Code): `node tests/editops.test.mjs`. HTTP: `node tests/tabs.test.mjs` (abas) e `node tests/scriptcomplete.test.mjs` (autocomplete dos scripts).
 - CLI: `node tests/cli.test.mjs` e `cargo test -p devsuite-cli` (parser); ponta a ponta com o app em dev (`cargo tauri dev`) e `src-tauri/target/debug/devsuite.exe status`.
 - Arquivos .md de fora das Notas: `node tests/mdfile.test.mjs` e `cargo test md_files`.
 - Git das Notas: `node tests/textdiff.test.mjs` e `cargo test notes_git` (precisa do `git` no PATH; sem ele os testes de integração são pulados).

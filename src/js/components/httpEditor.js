@@ -33,6 +33,7 @@ import {
   codeBlock,
 } from "./httpWidgets.js";
 import { codeEditor } from "./codeEditor.js";
+import { attachScriptComplete } from "./httpScriptComplete.js";
 import { highlightCode } from "../utils/highlight.js";
 
 // Request builder (URL bar + tabs) and response viewer of the HTTP tab.
@@ -333,6 +334,34 @@ function renderBody() {
   return nodes;
 }
 
+// Corpo JSON da última resposta, interpretado uma vez por resposta (campos no autocomplete).
+let jsonCache = { res: null, value: undefined };
+function lastResponseJson() {
+  const res = entry?.response;
+  if (!res) return undefined;
+  if (jsonCache.res !== res) {
+    let value;
+    try {
+      value = res.body && res.body.length < PRETTY_LIMIT ? JSON.parse(res.body) : undefined;
+    } catch {
+      value = undefined;
+    }
+    jsonCache = { res, value };
+  }
+  return jsonCache.value;
+}
+
+/** Contexto do autocomplete dos scripts: nomes de variáveis e o JSON da última resposta. */
+function scriptContext() {
+  let vars = [];
+  try {
+    vars = [...(hooks.getScope?.() || new Map()).keys()];
+  } catch {
+    vars = [];
+  }
+  return { vars, json: lastResponseJson() };
+}
+
 /** Shared by the request and the collection settings dialog. */
 export function scriptsEditor(scripts, { readOnly: ro = false, onChange, initial = "pre" } = {}) {
   let which = initial;
@@ -345,13 +374,14 @@ export function scriptsEditor(scripts, { readOnly: ro = false, onChange, initial
       b.classList.toggle("active", which === id);
       sub.append(b);
     }
+    let complete = null;
     const editor = codeEditor({
       value: scripts[which],
       lang: "javascript",
       readOnly: ro,
       minLines: 14,
       maxLines: 40,
-      skipKey: suggestOpen,
+      skipKey: () => suggestOpen() || !!complete?.isOpen(),
       placeholder:
         which === "pre"
           ? "// Executado antes do envio\npm.environment.set(\"agora\", Date.now());"
@@ -361,6 +391,7 @@ export function scriptsEditor(scripts, { readOnly: ro = false, onChange, initial
         onChange?.();
       },
     });
+    if (!ro) complete = attachScriptComplete(editor, scriptContext);
     const snippets = el(
       "div.hx-snippets",
       {},

@@ -1,4 +1,5 @@
 import { highlightCode } from "../utils/highlight.js";
+import { attachEditorKeys } from "./codeEditorKeys.js";
 
 // Editor de código leve: <textarea> transparente sobre um <pre> realçado + numeração de linhas.
 // Usado pelo Formatter JSON e pelos campos de body/scripts do cliente HTTP.
@@ -25,6 +26,7 @@ function indexLines(text) {
  *  - lineHeight (px), indent (string ou função que devolve a unidade de recuo)
  *  - vars / varState(name): realça {{variáveis}} (cliente HTTP); o textarea recebe data-vars
  *  - skipKey(e): true para ignorar Tab/Enter (ex.: autocomplete aberto)
+ *  - reserved(e): true para não usar um atalho do VS Code que o dono já usa (ex.: Ctrl+Shift+L no Banco)
  *  - hideGutterWhenEmpty, className
  */
 export function codeEditor(opts = {}) {
@@ -142,6 +144,7 @@ export function codeEditor(opts = {}) {
     const y = win.start * lineHeight - input.scrollTop;
     hl.style.transform = `translate(${-input.scrollLeft}px, ${y}px)`;
     gutter.style.transform = `translateY(${y}px)`;
+    keys?.draw();
     if (!stale) {
       const { first, last } = visibleRange();
       if (first < win.start || last > win.end) schedule();
@@ -194,6 +197,21 @@ export function codeEditor(opts = {}) {
     }
   }
 
+  // Atalhos do VS Code (vários cursores, mover/duplicar linhas...): registrados antes do Tab/Enter abaixo.
+  const keys = attachEditorKeys({
+    input,
+    code,
+    lineHeight,
+    padY,
+    readOnly,
+    position: (pos) => api.position(pos),
+    lang: () => lang,
+    indentUnit,
+    insert,
+    skipKey,
+    reserved: opts.reserved,
+  });
+
   input.addEventListener("input", () => {
     invalidate();
     onInput?.(input.value);
@@ -207,7 +225,7 @@ export function codeEditor(opts = {}) {
 
   render();
 
-  return {
+  const api = {
     root,
     input,
     get value() {
@@ -215,6 +233,7 @@ export function codeEditor(opts = {}) {
     },
     /** Troca o conteúdo sem disparar onInput. */
     setValue(text) {
+      keys.clear();
       if (input.value !== text) input.value = text;
       invalidate();
     },
@@ -242,4 +261,5 @@ export function codeEditor(opts = {}) {
     },
     refresh: invalidate,
   };
+  return api;
 }

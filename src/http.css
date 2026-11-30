@@ -2415,3 +2415,142 @@ body.desktop-mode .nt-toolbar .hx-env-pill {
 .http-app .nt-list-footer .nt-tb-group {
   justify-self: end;
 }
+
+/* ---------- Abas das requisições abertas (desktop; httpTabs.js) ---------- */
+
+.hx-open-tabs {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: 34px;
+  margin: -12px -16px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--nt-sep);
+  scrollbar-width: none;
+}
+
+.hx-open-tabs[hidden] {
+  display: none;
+}
+
+.hx-otab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 230px;
+  padding: 0 4px 0 10px;
+  border-right: 1px solid var(--nt-sep);
+  font-size: 12px;
+  color: var(--nt-text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.hx-otab:hover {
+  background: rgba(var(--fg-rgb), 0.04);
+}
+
+.hx-otab.on {
+  background: rgba(var(--fg-rgb), 0.07);
+  color: var(--nt-text);
+}
+
+.hx-otab.on::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--nt-yellow);
+}
+
+.hx-otab.pinned {
+  background: rgba(var(--fg-rgb), 0.025);
+}
+
+.hx-otab.pinned.on {
+  background: rgba(var(--fg-rgb), 0.07);
+}
+
+.hx-otab.dragging {
+  opacity: 0.45;
+}
+
+.hx-otab.drop-before {
+  box-shadow: inset 2px 0 0 var(--nt-yellow);
+}
+
+.hx-otab.drop-after {
+  box-shadow: inset -2px 0 0 var(--nt-yellow);
+}
+
+.hx-otab-method {
+  flex-shrink: 0;
+  font-family: var(--nt-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--m);
+}
+
+.hx-otab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hx-otab.preview .hx-otab-name {
+  font-style: italic;
+}
+
+.hx-otab .hx-dot-status,
+.hx-otab .hx-spinner {
+  flex-shrink: 0;
+}
+
+.hx-otab-x {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--nt-muted) !important;
+  font-size: 10px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.hx-otab:hover .hx-otab-x,
+.hx-otab.on .hx-otab-x,
+.hx-otab-x.pin {
+  opacity: 1;
+}
+
+.hx-otab-x.pin {
+  transform: rotate(45deg);
+  font-size: 9.5px;
+}
+
+.hx-otab-x:hover {
+  background: rgba(var(--fg-rgb), 0.1);
+  color: var(--nt-text) !important;
+}
+
+.hx-otab-sep {
+  flex-shrink: 0;
+  width: 2px;
+  background: var(--nt-sep-strong);
+}
+
+/* Autocomplete dos scripts (httpScriptComplete.js): cabe no editor, que é estreito. */
+.hx-scripts .sqlc {
+  width: min(380px, calc(100% - 8px));
+}

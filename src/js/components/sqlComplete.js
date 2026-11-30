@@ -24,7 +24,7 @@ export function tableRefs(sql) {
   return refs;
 }
 
-function rank(items, prefix) {
+export function rank(items, prefix) {
   const p = prefix.toLowerCase();
   const scored = [];
   for (const it of items) {
@@ -39,7 +39,7 @@ function rank(items, prefix) {
   return scored.sort((a, b) => b.score - a.score || a.order - b.order || a.label.localeCompare(b.label)).slice(0, MAX_ITEMS);
 }
 
-function createPopup(host) {
+export function createPopup(host) {
   const pop = el("div.sqlc", { hidden: true, role: "listbox" });
   host.append(pop);
   let items = [];
@@ -88,7 +88,7 @@ function createPopup(host) {
 }
 
 let measureCtx = null;
-function textWidth(text, font) {
+export function textWidth(text, font) {
   measureCtx ??= document.createElement("canvas").getContext("2d");
   measureCtx.font = font;
   return measureCtx.measureText(text).width;
