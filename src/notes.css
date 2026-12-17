@@ -1557,7 +1557,9 @@ body.desktop-mode .notes-app.zen .nt-zen-btn i::before {
 
 /* Columns */
 body.desktop-mode .nt-sidebar {
-  width: var(--nt-sb-w);
+  /* Nunca mais estreita que o trecho da barra de cima (o seletor de apps pode alargá-lo):
+     --nt-sb-tb é a largura real dele (initSidebarResize). */
+  width: max(var(--nt-sb-w), var(--nt-sb-tb, 0px));
   flex-shrink: 0;
   background: var(--nt-sidebar);
   padding: 8px 10px 10px;
@@ -2647,4 +2649,59 @@ body:not(.desktop-mode) .nt-sb-split,
 .notes-app.sidebar-hidden .nt-sb-split,
 body.md-window .nt-sb-split {
   display: none;
+}
+
+/* ---------- Modo árvore (padrão no desktop; Configurações → "Notas: exibição") ----------
+   As notas ficam dentro das pastas na barra lateral, como no Obsidian/VS Code: sem a coluna
+   da lista (nem a parte dela na barra de ferramentas). */
+body.desktop-mode .notes-app.tree .nt-list-pane,
+body.desktop-mode .notes-app.tree .nt-tb-list {
+  display: none;
+}
+
+body.desktop-mode .notes-app.tree.sidebar-hidden .nt-tb-editor {
+  border-left: none;
+}
+
+body.desktop-mode .nt-folders.nt-tree {
+  outline: none;
+  padding-bottom: 24px;
+}
+
+body.desktop-mode .nt-folders.nt-tree .nt-folder {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  margin: 0;
+  gap: 7px;
+}
+
+body.desktop-mode .nt-folders.nt-tree .nt-folder-count {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.nt-tree-note .nt-folder-icon {
+  color: var(--nt-muted);
+  font-size: 12px;
+}
+
+.nt-tree-note .fa-thumbtack.nt-folder-icon {
+  color: var(--nt-yellow);
+  font-size: 11px;
+}
+
+/* Nota aberta com o foco na árvore: destaque mais forte, como a seleção do VS Code. */
+body.desktop-mode .nt-folders.nt-tree:focus .nt-tree-note.active {
+  background: rgba(var(--fg-rgb), 0.16);
+}
+
+.nt-tree-empty {
+  padding: 10px 12px;
+  color: var(--nt-muted);
+  font-size: 12px;
+}
+
+.nt-sidebar-scroll.drop-root {
+  box-shadow: inset 0 0 0 2px var(--nt-yellow);
+  border-radius: 6px;
 }

@@ -10,6 +10,7 @@ const settingAutostart = document.getElementById("setting-autostart");
 const settingStartMinimized = document.getElementById("setting-start-minimized");
 const settingZettelkasten = document.getElementById("setting-zettelkasten");
 const settingMdQuicklook = document.getElementById("setting-md-quicklook");
+const settingNotesLayout = document.getElementById("setting-notes-layout");
 // Prévia de .md com Espaço: só no Windows (hook no Explorer, src-tauri/src/quicklook.rs).
 const IS_WINDOWS = /Windows/i.test(navigator.userAgent);
 const settingsBar = document.getElementById("settings-bar");
@@ -37,6 +38,15 @@ export function initSettings() {
     state.settings.zettelkasten = settingZettelkasten.checked;
     saveSettingsApi(state.settings);
     document.dispatchEvent(new CustomEvent("zettelkastenchange"));
+  });
+
+  settingNotesLayout.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-layout]");
+    if (!btn || btn.dataset.layout === (state.settings.notes_layout || "tree")) return;
+    state.settings.notes_layout = btn.dataset.layout;
+    saveSettingsApi(state.settings);
+    updateSettingsUI();
+    document.dispatchEvent(new CustomEvent("noteslayoutchange"));
   });
 
   document.getElementById("setting-md-quicklook-row").hidden = !IS_WINDOWS;
@@ -129,6 +139,9 @@ export function updateSettingsUI() {
   settingStartMinimized.checked = !!state.settings.start_minimized;
   settingZettelkasten.checked = !!state.settings.zettelkasten;
   settingMdQuicklook.checked = state.settings.md_quicklook !== false;
+  for (const btn of settingNotesLayout.querySelectorAll("[data-layout]")) {
+    btn.classList.toggle("active", btn.dataset.layout === (state.settings.notes_layout || "tree"));
+  }
 }
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -148,6 +161,7 @@ export function initSettingsSync() {
     updateSettingsUI();
     if (prev.theme !== next.theme) syncThemeFromSettings();
     if (!!prev.zettelkasten !== !!next.zettelkasten) document.dispatchEvent(new CustomEvent("zettelkastenchange"));
+    if (prev.notes_layout !== next.notes_layout) document.dispatchEvent(new CustomEvent("noteslayoutchange"));
     if (prev.notes_storage !== next.notes_storage || prev.vault_path !== next.vault_path) {
       // Outra janela trocou o armazenamento das notas (o backend no Rust já é o novo).
       const ownsNotes = SOLO_APP ? SOLO_APP === "notes" : !state.detached.has("notes");

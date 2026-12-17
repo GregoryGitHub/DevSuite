@@ -59,6 +59,13 @@ struct AppSettings {
     /// Windows: Espaço sobre um .md no Explorer abre a prévia (quicklook.rs).
     #[serde(default = "default_true")]
     md_quicklook: bool,
+    /// Notas no desktop: "tree" (notas dentro das pastas na barra lateral, padrão) | "columns" (pastas | lista | nota).
+    #[serde(default = "default_notes_layout")]
+    notes_layout: String,
+}
+
+fn default_notes_layout() -> String {
+    "tree".into()
 }
 
 fn default_true() -> bool {

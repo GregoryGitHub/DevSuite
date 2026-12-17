@@ -22,7 +22,7 @@ import {
 } from "../noteStore.js";
 import { ATTACHMENTS_DIR, addVaultPath, knownVaults, sameVaultPath, vaultName, vaultLabels } from "../utils/vaultNote.js";
 import {
-  descendantIds, folderPath, flattenTree, canMoveFolder, uniqueFolderName, ensureFolderPath, removeFolderTree,
+  childrenOf, descendantIds, folderPath, flattenTree, canMoveFolder, uniqueFolderName, ensureFolderPath, removeFolderTree,
   placeFolder, insertFolderSorted, sortFolderChildren,
 } from "../utils/folderTree.js";
 import { relDirs, relStem, vaultIndex, vaultImageLookup, normalizeVaultLinks, applyFileTitle } from "../utils/mdImport.js";
@@ -153,6 +153,46 @@ function setFolderCollapsed(id, collapsed) {
   try {
     localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedFolders]));
   } catch {}
+  if (!collapsed) setTreeOpen(id, true); // abrir uma pasta (criar/mover/revelar) vale para os dois modos
+}
+
+// Modo árvore (padrão no desktop, `notes_layout`): as notas ficam dentro das pastas na barra
+// lateral, como no Obsidian/VS Code, e a coluna da lista some. Aqui as pastas começam fechadas,
+// então o conjunto guardado é o das abertas (pastas e "trash").
+const treeMode = () => state.desktopMode && (state.settings.notes_layout || "tree") === "tree";
+const TREE_OPEN_KEY = "nt-tree-open";
+const treeOpen = new Set(
+  (() => {
+    try {
+      return JSON.parse(localStorage.getItem(TREE_OPEN_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  })(),
+);
+let treeFolderFocus = null; // pasta clicada por último na árvore (destaque; destino de "Nova nota")
+let treeScrollToSelected = false;
+
+function setTreeOpen(key, open) {
+  if (open === treeOpen.has(key)) return;
+  if (open) treeOpen.add(key);
+  else treeOpen.delete(key);
+  try {
+    localStorage.setItem(TREE_OPEN_KEY, JSON.stringify([...treeOpen]));
+  } catch {}
+}
+
+/** Árvore: abre as pastas até a nota e faz dela o destino de "Nova nota". */
+function treeReveal(note) {
+  if (note.deleted_at) {
+    setTreeOpen("trash", true);
+    return;
+  }
+  ui.scope = `f:${note.folder_id}`;
+  if (note.folder_id) {
+    setTreeOpen(note.folder_id, true);
+    revealFolder(note.folder_id);
+  }
 }
 
 /** Abre as pastas acima de `id` (para ela aparecer na barra lateral). */
@@ -418,6 +458,13 @@ function byPin(a, b) {
   return (b.pinned || 0) - (a.pinned || 0) || b.updated_at - a.updated_at;
 }
 
+/** Notas de `list` que casam com a busca atual (filtros tag:/type:… na memória, texto pelo FTS). */
+function filterByQuery(list) {
+  const f = queryFilters();
+  const index = hasFilters(f) ? getIndex() : null;
+  return list.filter((n) => (!index || matchesFilters(n, f, index)) && (!f.text || matchesQuery(n, f.text)));
+}
+
 function visibleNotes() {
   const q = ui.query.trim();
   const inTrash = ui.scope === "trash";
@@ -427,11 +474,7 @@ function visibleNotes() {
     if (n.deleted_at) return false;
     return q || fids === null || fids.has(n.folder_id);
   });
-  if (q) {
-    const f = queryFilters();
-    const index = hasFilters(f) ? getIndex() : null;
-    list = list.filter((n) => (!index || matchesFilters(n, f, index)) && (!f.text || matchesQuery(n, f.text)));
-  }
+  if (q) list = filterByQuery(list);
   return list.sort((a, b) => {
     if (inTrash) return b.deleted_at - a.deleted_at;
     return byPin(a, b);
@@ -566,6 +609,12 @@ function selectNote(id, { focus = false, openEditor = true } = {}) {
   }
   ui.selectedId = id;
   if (openEditor && !state.desktopMode && id !== null) ui.pane = "editor";
+  if (treeMode() && id !== null) {
+    const note = findNote(id);
+    if (note) treeReveal(note);
+    treeFolderFocus = null;
+    treeScrollToSelected = true;
+  }
   renderNotes();
   loadSelectedIntoEditor({ focus });
 }
@@ -1184,7 +1233,8 @@ function createFolder(parentId = 0) {
   saveFolders();
   ui.editingFolderId = id;
   ui.scope = `f:${id}`;
-  if (state.desktopMode) {
+  if (treeMode()) treeFolderFocus = id;
+  else if (state.desktopMode) {
     discardIfEmpty(ui.selectedId);
     ui.selectedId = null;
   }
@@ -1273,6 +1323,9 @@ function folderCounts(active) {
 
 function renderFolders() {
   foldersEl.innerHTML = "";
+  foldersEl.classList.toggle("nt-tree", treeMode());
+  foldersEl.tabIndex = treeMode() ? 0 : -1;
+  if (treeMode()) return renderTree();
   const active = state.notes.filter((n) => !n.deleted_at);
   const trashCount = state.notes.length - active.length;
   const counts = folderCounts(active);
@@ -1298,24 +1351,33 @@ function renderFolders() {
     entries.push({ scope: "trash", name: "Apagadas Recentemente", icon: "fa-regular fa-trash-can", count: trashCount });
   }
 
-  for (const entry of entries) {
+  for (const entry of entries) foldersEl.appendChild(folderRow(entry));
+}
+
+/**
+ * Linha de pasta da barra lateral. Na árvore (`entry.tree`), `open` diz se mostra o conteúdo
+ * e o clique abre/fecha em vez de trocar a lista.
+ */
+function folderRow(entry) {
+  {
     const li = document.createElement("li");
     li.className = "nt-folder";
     li.dataset.scope = entry.scope;
-    li.classList.toggle("active", ui.scope === entry.scope && !ui.query.trim());
+    li.classList.toggle("active", entry.tree ? !!entry.active : ui.scope === entry.scope && !ui.query.trim());
     if (entry.depth) li.style.setProperty("--depth", entry.depth);
 
     // Subfolders: caret to collapse/expand (empty slot keeps the icons aligned).
     const caret = document.createElement("span");
     caret.className = "nt-folder-caret";
     if (entry.hasChildren) {
-      const open = !collapsedFolders.has(entry.folderId);
+      const open = entry.tree ? !!entry.open : !collapsedFolders.has(entry.folderId);
       caret.innerHTML = `<i class="fa-solid fa-chevron-right"></i>`;
       caret.classList.toggle("open", open);
       caret.title = open ? "Recolher" : "Expandir";
       caret.addEventListener("click", (e) => {
         e.stopPropagation();
-        setFolderCollapsed(entry.folderId, open);
+        if (entry.tree) entry.toggle();
+        else setFolderCollapsed(entry.folderId, open);
         renderFolders();
       });
     }
@@ -1368,7 +1430,17 @@ function renderFolders() {
     chevron.className = "fa-solid fa-chevron-right nt-folder-chevron";
     li.appendChild(chevron);
 
-    li.addEventListener("click", () => (entry.scope === "graph" ? openGraph({ local: false }) : setScope(entry.scope)));
+    li.addEventListener("click", () => {
+      if (entry.scope === "graph") return openGraph({ local: false });
+      if (!entry.tree) return setScope(entry.scope);
+      if (ui.editingFolderId === entry.folderId) return;
+      entry.toggle();
+      if (entry.folderId !== undefined) {
+        ui.scope = entry.scope;
+        treeFolderFocus = entry.folderId;
+      }
+      renderFolders();
+    });
     if (entry.editable) {
       li.addEventListener("dblclick", () => {
         ui.editingFolderId = entry.folderId;
@@ -1398,7 +1470,7 @@ function renderFolders() {
         const r = li.getBoundingClientRect();
         const y = (e.clientY - r.top) / r.height;
         if (y < 0.3) return "before";
-        if (y > 0.7 && (!entry.hasChildren || collapsedFolders.has(entry.folderId))) return "after";
+        if (y > 0.7 && (!entry.hasChildren || (entry.tree ? !entry.open : collapsedFolders.has(entry.folderId)))) return "after";
         return "inside";
       };
       const accepts = (e, z) => {
@@ -1430,8 +1502,220 @@ function renderFolders() {
       });
     }
 
-    foldersEl.appendChild(li);
+    return li;
   }
+}
+
+/** Ordem na árvore: fixadas primeiro, depois pelo título (A–Z, números em ordem natural). */
+function byTreeOrder(a, b) {
+  return (b.pinned || 0) - (a.pinned || 0) || titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: "base" });
+}
+
+/** Modo árvore: pastas com as notas dentro (fechadas por padrão), notas da raiz e a lixeira. */
+function renderTree() {
+  const q = ui.query.trim();
+  const active = state.notes.filter((n) => !n.deleted_at);
+  const trash = state.notes.filter((n) => n.deleted_at).sort((a, b) => b.deleted_at - a.deleted_at);
+  // Com busca: só as notas que casam, com as pastas delas abertas.
+  const shown = q ? filterByQuery(active) : active;
+  const shownTrash = q ? filterByQuery(trash) : trash;
+  const known = new Set(state.folders.map((f) => f.id));
+  const byFolder = new Map();
+  for (const n of shown) {
+    const fid = known.has(n.folder_id) ? n.folder_id : 0;
+    if (!byFolder.has(fid)) byFolder.set(fid, []);
+    byFolder.get(fid).push(n);
+  }
+  for (const list of byFolder.values()) list.sort(byTreeOrder);
+  const counts = folderCounts(active);
+  const matches = q ? folderCounts(shown) : null;
+
+  if (zk() && !q) foldersEl.appendChild(folderRow({ scope: "graph", name: "Grafo", icon: "fa-solid fa-circle-nodes", count: "", tree: true }));
+
+  const walk = (parentId, depth) => {
+    for (const f of childrenOf(state.folders, parentId)) {
+      if (q && !matches.get(f.id)) continue;
+      const notes = byFolder.get(f.id) || [];
+      const hasChildren = notes.length > 0 || state.folders.some((c) => c.parent_id === f.id);
+      const open = q ? true : treeOpen.has(f.id);
+      foldersEl.appendChild(
+        folderRow({
+          scope: `f:${f.id}`,
+          folderId: f.id,
+          name: f.name,
+          icon: open && hasChildren ? "fa-solid fa-folder-open" : "fa-solid fa-folder",
+          count: counts.get(f.id) || "",
+          editable: true,
+          depth,
+          hasChildren,
+          subfolders: state.folders.some((c) => c.parent_id === f.id), // menus: "Ordenar Subpastas", "Apagar … e Subpastas"
+
+          tree: true,
+          open,
+          active: treeFolderFocus === f.id,
+          toggle: () => !q && setTreeOpen(f.id, !open),
+        }),
+      );
+      if (!open) continue;
+      walk(f.id, depth + 1);
+      for (const n of notes) foldersEl.appendChild(treeNoteRow(n, depth + 1));
+    }
+  };
+  walk(0, 0);
+  for (const n of byFolder.get(0) || []) foldersEl.appendChild(treeNoteRow(n, 0));
+
+  if (shownTrash.length) {
+    const open = q ? true : treeOpen.has("trash");
+    foldersEl.appendChild(
+      folderRow({
+        scope: "trash",
+        name: "Apagadas Recentemente",
+        icon: "fa-regular fa-trash-can",
+        count: trash.length,
+        hasChildren: true,
+        tree: true,
+        open,
+        toggle: () => !q && setTreeOpen("trash", !open),
+      }),
+    );
+    if (open) for (const n of shownTrash) foldersEl.appendChild(treeNoteRow(n, 1));
+  }
+
+  if (!foldersEl.children.length || (q && !shown.length && !shownTrash.length)) {
+    const empty = document.createElement("li");
+    empty.className = "nt-tree-empty";
+    empty.textContent = q ? "Nenhum resultado" : "Nenhuma Nota";
+    foldersEl.appendChild(empty);
+  }
+
+  if (treeScrollToSelected) {
+    treeScrollToSelected = false;
+    foldersEl.querySelector(".nt-tree-note.active")?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+/** Nota na árvore: clique abre, duplo clique vai para o texto, arrastar move para outra pasta. */
+function treeNoteRow(note, depth) {
+  const li = document.createElement("li");
+  li.className = "nt-folder nt-tree-note";
+  li.dataset.id = note.id;
+  li.draggable = true;
+  li.classList.toggle("active", note.id === ui.selectedId);
+  if (depth) li.style.setProperty("--depth", depth);
+  const caret = document.createElement("span");
+  caret.className = "nt-folder-caret";
+  const icon = document.createElement("i");
+  const pinned = note.pinned && !note.deleted_at;
+  icon.className = `${pinned ? "fa-solid fa-thumbtack" : "fa-regular fa-file-lines"} nt-folder-icon`;
+  const name = document.createElement("span");
+  name.className = "nt-folder-name";
+  name.textContent = titleOf(note);
+  li.title = `${titleOf(note)}\nEditada em ${formatNoteFullDate(note.updated_at)}`;
+  li.append(caret, icon, name);
+
+  li.addEventListener("click", () => {
+    if (note.id === ui.selectedId) return;
+    selectNote(note.id);
+    foldersEl.focus({ preventScroll: true });
+  });
+  li.addEventListener("dblclick", () => focusEditorEnd());
+  li.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    showNoteMenu(e.clientX, e.clientY, note);
+  });
+  li.addEventListener("dragstart", (e) => {
+    e.dataTransfer.setData("application/x-note-id", String(note.id));
+    e.dataTransfer.effectAllowed = "move";
+    draggedNoteId = note.id;
+  });
+  li.addEventListener("dragend", () => (draggedNoteId = null));
+  // Soltar uma nota (ou pasta) sobre uma nota = para a pasta dela.
+  if (!note.deleted_at) {
+    const target = note.folder_id;
+    const accepts = (e) => {
+      const types = e.dataTransfer.types;
+      if (types.includes("application/x-note-id")) return draggedNoteId !== note.id;
+      return types.includes("application/x-folder-id") && draggedFolderId !== null && canMoveFolder(state.folders, draggedFolderId, target);
+    };
+    li.addEventListener("dragover", (e) => {
+      if (!accepts(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      li.classList.add("drop-target");
+    });
+    li.addEventListener("dragleave", () => li.classList.remove("drop-target"));
+    li.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      li.classList.remove("drop-target");
+      const noteId = Number(e.dataTransfer.getData("application/x-note-id"));
+      const folderId = Number(e.dataTransfer.getData("application/x-folder-id"));
+      if (noteId) moveNote(noteId, target);
+      else if (folderId) moveFolder(folderId, target);
+    });
+  }
+  return li;
+}
+
+/** Ao entrar na árvore (layout ou modo desktop): a nota aberta aparece, com as pastas dela abertas. */
+function revealSelectedInTree() {
+  const note = treeMode() && selectedNote();
+  if (!note) return;
+  treeReveal(note);
+  treeScrollToSelected = true;
+}
+
+/** Árvore: ↑/↓ entre as notas visíveis, Enter vai para o texto, Delete apaga. */
+function treeKeydown(e) {
+  if (!treeMode() || e.target !== foldersEl) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const ids = [...foldersEl.querySelectorAll(".nt-tree-note")].map((li) => Number(li.dataset.id));
+    if (!ids.length) return;
+    const idx = ids.indexOf(ui.selectedId);
+    const next = idx < 0 ? ids[0] : ids[Math.max(0, Math.min(ids.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)))];
+    if (next !== ui.selectedId) selectNote(next, { openEditor: false });
+  } else if ((e.key === "Delete" || e.key === "Backspace") && ui.selectedId !== null) {
+    e.preventDefault();
+    deleteNote(ui.selectedId);
+  } else if (e.key === "Enter" && ui.selectedId !== null) {
+    e.preventDefault();
+    focusEditorEnd();
+  }
+}
+
+/** Árvore: soltar na área vazia = nível superior; menu de contexto da área vazia. */
+function initTreeRoot() {
+  const area = foldersEl.parentElement; // .nt-sidebar-scroll
+  const onRow = (e) => e.target.closest(".nt-folder, .nt-section-head");
+  const accepts = (e) => {
+    if (!treeMode() || onRow(e)) return false;
+    const types = e.dataTransfer.types;
+    return types.includes("application/x-note-id") || (types.includes("application/x-folder-id") && draggedFolderId !== null);
+  };
+  area.addEventListener("dragover", (e) => {
+    if (!accepts(e)) return area.classList.remove("drop-root");
+    e.preventDefault();
+    area.classList.add("drop-root");
+  });
+  area.addEventListener("dragleave", (e) => {
+    if (!area.contains(e.relatedTarget)) area.classList.remove("drop-root");
+  });
+  area.addEventListener("drop", (e) => {
+    area.classList.remove("drop-root");
+    if (!treeMode() || onRow(e)) return;
+    e.preventDefault();
+    const noteId = Number(e.dataTransfer.getData("application/x-note-id"));
+    const folderId = Number(e.dataTransfer.getData("application/x-folder-id"));
+    if (noteId) moveNote(noteId, 0);
+    else if (folderId) moveFolder(folderId, 0);
+  });
+  area.addEventListener("contextmenu", (e) => {
+    if (!treeMode() || onRow(e)) return;
+    e.preventDefault();
+    showFolderMenu(e.clientX, e.clientY, { scope: "f:0", folderId: 0, editable: false, hasChildren: false });
+  });
+  foldersEl.addEventListener("keydown", treeKeydown);
 }
 
 function renderListItem(note, showFolder) {
@@ -1568,6 +1852,7 @@ function renderChrome() {
   appEl.classList.toggle("zettel", zk());
   appEl.classList.toggle("sidebar-hidden", ui.sidebarHidden);
   appEl.classList.toggle("zen", zenMode);
+  appEl.classList.toggle("tree", treeMode());
   appEl.querySelectorAll('[data-action="zen"]').forEach((btn) => {
     btn.classList.toggle("active", zenMode);
     btn.title = zenMode ? "Sair do modo zen (Ctrl+. ou Esc)" : "Modo zen: só a nota, sem pastas nem lista (Ctrl+.; Esc sai)";
@@ -1686,6 +1971,13 @@ function initSidebarResize() {
     saved = Number(localStorage.getItem(SIDEBAR_W_KEY)) || 0;
   } catch {}
   if (saved) apply(saved);
+  // O trecho da barra de cima acima das pastas tem `min-width: max-content` (seletor de apps):
+  // a coluna das pastas acompanha a largura real dele para as bordas ficarem alinhadas.
+  const tbSidebar = appEl.querySelector(".nt-tb-sidebar");
+  new ResizeObserver(() => {
+    const w = tbSidebar.getBoundingClientRect().width;
+    if (w > 0 && !ui.sidebarHidden) appEl.style.setProperty("--nt-sb-tb", `${w}px`);
+  }).observe(tbSidebar);
   split.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -1835,6 +2127,10 @@ function queueListRender() {
   requestAnimationFrame(() => {
     listRenderQueued = false;
     renderList();
+    // Árvore: só o título da nota em edição (a ordem A–Z é refeita no próximo desenho completo).
+    const note = treeMode() && selectedNote();
+    const name = note && foldersEl.querySelector(`.nt-tree-note[data-id="${note.id}"] .nt-folder-name`);
+    if (name && name.textContent !== titleOf(note)) name.textContent = titleOf(note);
   });
 }
 
@@ -2082,7 +2378,8 @@ function showFolderMenu(x, y, entry) {
     },
   ];
   // Real folder with subfolders, or "Notas" (= top level) when there are folders.
-  if (entry.editable ? entry.hasChildren : entry.folderId === 0 && state.folders.length > 1) {
+  const subfolders = entry.subfolders ?? entry.hasChildren;
+  if (entry.editable ? subfolders : entry.folderId === 0 && state.folders.length > 1) {
     items.push("sep", {
       label: entry.editable ? "Ordenar Subpastas de A a Z" : "Ordenar Pastas de A a Z",
       icon: "fa-solid fa-arrow-down-a-z",
@@ -2106,7 +2403,7 @@ function showFolderMenu(x, y, entry) {
         : []),
       "sep",
       {
-        label: entry.hasChildren ? "Apagar Pasta e Subpastas" : "Apagar Pasta",
+        label: subfolders ? "Apagar Pasta e Subpastas" : "Apagar Pasta",
         icon: "fa-regular fa-trash-can",
         danger: true,
         run: () => deleteFolder(entry.folderId),
@@ -2336,6 +2633,12 @@ export function initNotes() {
 
   document.addEventListener("keydown", handleGlobalKeydown);
   listEl.addEventListener("scroll", closeMenu);
+  foldersEl.parentElement.addEventListener("scroll", closeMenu);
+  initTreeRoot();
+  document.addEventListener("noteslayoutchange", () => {
+    revealSelectedInTree();
+    renderNotes();
+  });
 
   document.addEventListener("mainviewchange", () => {
     if (state.activeMainView !== "notes") {
@@ -2357,6 +2660,7 @@ export function initNotes() {
         const first = visibleNotes()[0];
         if (first) ui.selectedId = first.id;
       }
+      revealSelectedInTree();
       renderNotes();
       loadSelectedIntoEditor();
     } else {
