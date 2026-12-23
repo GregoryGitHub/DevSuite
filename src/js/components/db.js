@@ -544,7 +544,6 @@ const tabCtx = {
   databases,
   completions,
   requireLogin,
-  attachColumnComplete: attachWordComplete,
   savedQuery: (id) => savedQuery(id),
   saveQuery: saveConsoleQuery,
   editQuery: (q) => editQuery(q),

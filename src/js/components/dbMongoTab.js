@@ -7,7 +7,8 @@ import { openValueEditor } from "./dataGridEditor.js";
 import { codeEditor } from "./codeEditor.js";
 import { reviewChangesDialog, dbConfirm } from "./dbDialogs.js";
 import { createResultFooter, copyAsItems, exportMenuItems } from "./dbShared.js";
-import { attachWordComplete } from "./sqlComplete.js";
+import { createFilterField } from "./dbFilterField.js";
+import { mongoFilterItems, mongoFieldPaths, mongoValueFilter } from "../utils/dbFilter.js";
 import { dbApi } from "../api.js";
 
 // Aba de uma coleção MongoDB: filtro/ordenação/projeção no servidor (sintaxe do mongosh),
@@ -40,6 +41,7 @@ export function createMongoTab(ctx, tab) {
     onInfo: (m) => ctx.toast(m),
     onCopied: (n) => n > 1 && ctx.toast(`${n.toLocaleString("pt-BR")} células copiadas`),
     onSubmit: submit,
+    onServerFilter: valueFilter,
     copyAsItems: (m) => copyAsItems(ctx, ctx.dialect(conn()), m, null, { mongo: true }),
     // Texto digitado → mesmo tipo BSON do valor original (ou o dominante da coluna).
     parseValue: (text, col, r) => {
@@ -110,10 +112,38 @@ export function createMongoTab(ctx, tab) {
 
   // ---------- Filtro / ordenação / projeção ----------
 
-  const mk = (value, placeholder) => el("input.dbt-filter-input", { type: "text", value, placeholder, spellcheck: false, autocomplete: "off" });
-  const filterInput = mk(tab.where, "{ status: 'ativo', criado: { $gte: ISODate('2026-01-01') } }");
-  const sortInput = mk(tab.order_by, "{ criado: -1 }");
-  const projInput = mk(tab.projection, "{ nome: 1, email: 1 }");
+  // Campos já vistos nesta aba (um filtro sem resultado ou uma projeção não os esquece).
+  const knownFields = new Map();
+  const learnFields = (list) => list.forEach((f) => (f.type || !knownFields.has(f.name)) && knownFields.set(f.name, f));
+  let sampled = false;
+
+  /** Campos para o autocomplete; sem documentos carregados, a amostra da coleção (a mesma do console). */
+  async function fieldList() {
+    if (knownFields.size <= 1 && !sampled) {
+      sampled = true;
+      try {
+        learnFields(await (await ctx.completions(conn(), tab.database)).columnsOf("", tab.name));
+      } catch {
+        sampled = false;
+      }
+    }
+    return [...knownFields.values()];
+  }
+
+  const mk = (label, fieldMode, value, placeholder) =>
+    createFilterField({
+      value,
+      placeholder,
+      label,
+      lang: "javascript",
+      chain: fieldMode !== "filter",
+      popupHost: () => filters,
+      suggest: async (text, pos) => mongoFilterItems(text, pos, { mode: fieldMode, fields: await fieldList() }),
+      onApply: () => apply(),
+    });
+  const filterInput = mk("Filtro", "filter", tab.where, "{ status: 'ativo', criado: { $gte: ISODate('2026-01-01') } }");
+  const sortInput = mk("Ordenação", "sort", tab.order_by, "{ criado: -1 }");
+  const projInput = mk("Projeção", "projection", tab.projection, "{ nome: 1, email: 1 }");
   const apply = () => {
     tab.where = filterInput.value.trim();
     tab.order_by = sortInput.value.trim();
@@ -123,24 +153,12 @@ export function createMongoTab(ctx, tab) {
     total = null;
     load();
   };
-  for (const inp of [filterInput, sortInput, projInput]) {
-    attachWordComplete(inp, () => state.columns.map((c) => c.name), { quote: (w) => toShell(w) });
-    inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        apply();
-      } else if (e.key === "Escape" && inp.value) {
-        inp.value = "";
-        apply();
-      }
-    });
-  }
   const filters = el(
     "div.dbt-filters",
     {},
-    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-filter"), "filtro"), filterInput),
-    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-arrow-down-wide-short"), "sort"), sortInput),
-    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-eye"), "projeção"), projInput),
+    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-filter"), "filtro"), filterInput.root),
+    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-arrow-down-wide-short"), "sort"), sortInput.root),
+    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-eye"), "projeção"), projInput.root),
   );
 
   const jsonView = codeEditor({ value: "", lang: "javascript", fill: true, readOnly: true });
@@ -261,6 +279,7 @@ export function createMongoTab(ctx, tab) {
         state = next;
         grid.setColumns([...next.columns]);
       }
+      learnFields(mongoFieldPaths(state.docs));
       hasMore = count > size;
       loadedOnce = true;
       grid.setEditable(editableNow());
@@ -349,6 +368,14 @@ export function createMongoTab(ctx, tab) {
       f = {};
     }
     f[cell.column.name] = raw === undefined ? { $exists: false } : raw;
+    filterInput.value = toShell(f);
+    apply();
+  }
+
+  /** Valor não encontrado no filtro local → { campo: valor } no filtro (mantém as outras condições). */
+  function valueFilter(column, text) {
+    const f = parseDoc(filterInput.value, "Filtro") || {};
+    f[column.name] = mongoValueFilter(column, text);
     filterInput.value = toShell(f);
     apply();
   }

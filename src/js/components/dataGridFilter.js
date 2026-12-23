@@ -12,8 +12,10 @@ const LIST_H = 264;
 /**
  * items: [{ key, value, count }] (GridModel.distinct); selected: Set de chaves ou null (sem filtro: nada marcado).
  * onChange(Set | null) aplica o filtro e devolve o total de linhas visíveis.
+ * onServerFilter(texto): quando a busca não acha nada nas linhas carregadas, filtra no servidor por esse valor
+ * (lança erro se o valor não couber no tipo da coluna).
  */
-export function openFilterPopup({ host, x, y, title, items, selected, onChange }) {
+export function openFilterPopup({ host, x, y, title, items, selected, onChange, onServerFilter }) {
   const allKeys = items.map((i) => i.key);
   let checked = new Set(selected ?? []);
   let shown = items;
@@ -28,6 +30,11 @@ export function openFilterPopup({ host, x, y, title, items, selected, onChange }
   list.append(sizer);
   const footer = el("span.dg-pop-count");
   const clearBtn = el("button.dg-pop-link", { type: "button", onclick: () => setChecked(new Set()) }, "Limpar filtro");
+
+  const emptyMsg = el("div.dg-pop-empty-msg");
+  const serverBtn = el("button.dg-pop-server", { type: "button", onclick: applyOnServer }, icon("fa-solid fa-server"), el("span", {}, "Aplicar como filtro em todos os resultados"));
+  const empty = el("div.dg-pop-empty", { hidden: true }, emptyMsg, onServerFilter ? serverBtn : null);
+  list.append(empty);
 
   const pop = el(
     "div.dg-pop.dg-filter",
@@ -61,6 +68,25 @@ export function openFilterPopup({ host, x, y, title, items, selected, onChange }
     allBox.indeterminate = shownChecked > 0 && shownChecked < shown.length;
     footer.textContent = `Linhas visíveis: ${matches.toLocaleString("pt-BR")}`;
     clearBtn.hidden = checked.size === 0 || checked.size === allKeys.length;
+  }
+
+  function paintEmpty() {
+    const text = search.value.trim();
+    empty.hidden = shown.length > 0 || !text;
+    emptyMsg.classList.remove("bad");
+    emptyMsg.textContent = `"${text.length > 80 ? text.slice(0, 80) + "…" : text}" não está nos resultados carregados`;
+  }
+
+  function applyOnServer() {
+    const text = search.value.trim();
+    if (!text) return;
+    try {
+      onServerFilter(text);
+      close();
+    } catch (e) {
+      emptyMsg.classList.add("bad");
+      emptyMsg.textContent = e?.message || String(e);
+    }
   }
 
   function setChecked(next) {
@@ -98,10 +124,14 @@ export function openFilterPopup({ host, x, y, title, items, selected, onChange }
     shown = q ? items.filter((i) => (i.key === NULL_KEY ? "<null>" : i.key).toLowerCase().includes(q)) : items;
     list.scrollTop = 0;
     paint();
+    paintEmpty();
   });
   search.addEventListener("keydown", (e) => {
     // Enter com busca: mantém só os valores encontrados.
-    if (e.key === "Enter" && search.value.trim()) setChecked(new Set(shown.map((i) => i.key)));
+    // Sem nenhum: o mesmo que o botão de filtrar no servidor.
+    if (e.key !== "Enter" || !search.value.trim()) return;
+    if (shown.length) setChecked(new Set(shown.map((i) => i.key)));
+    else if (onServerFilter) applyOnServer();
   });
 
   host.append(pop);

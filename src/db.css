@@ -814,6 +814,7 @@ body.db-resizing-y * {
 
 /* WHERE / ORDER BY */
 .dbt-filters {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   border-bottom: 1px solid var(--nt-sep);
@@ -849,18 +850,57 @@ body.db-resizing-y * {
   font-size: 10px;
 }
 
-.dbt-filter-input {
+/* Campo de uma linha com realce (dbFilterField.js): textarea transparente sobre o <pre>. */
+.dbt-fi {
+  position: relative;
   flex: 1;
   min-width: 0;
   height: 26px;
-  border: none;
-  background: none;
-  outline: none;
-  font-family: var(--nt-mono) !important;
-  font-size: 12px;
+  overflow: hidden;
 }
 
-.dbt-filter-input::placeholder {
+.dbt-fi-hl,
+.dbt-fi-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 !important;
+  font-family: var(--nt-mono) !important;
+  font-size: 12px !important;
+  line-height: 26px !important;
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre;
+  font-variant-ligatures: none;
+}
+
+.dbt-fi-hl {
+  min-width: 100%;
+  color: var(--syn-plain);
+  pointer-events: none;
+}
+
+.dbt-fi-input {
+  width: 100%;
+  min-height: 0;
+  border: none !important;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none !important;
+  resize: none;
+  overflow: hidden;
+  background: transparent !important;
+  color: transparent !important;
+  caret-color: var(--nt-text);
+}
+
+.dbt-fi-input::selection {
+  background: color-mix(in srgb, var(--nt-yellow) 30%, transparent);
+}
+
+.dbt-fi-input::placeholder {
   color: rgba(var(--fg-rgb), 0.22);
 }
 
@@ -1487,6 +1527,46 @@ body.db-resizing-y * {
   color: var(--nt-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.dg-pop-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--nt-muted);
+}
+
+.dg-pop-empty[hidden] {
+  display: none;
+}
+
+.dg-pop-empty-msg {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dg-pop-empty-msg.bad {
+  color: var(--c-danger-text);
+}
+
+.dg-pop-server {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border: 1px solid var(--nt-yellow);
+  border-radius: 6px;
+  background: none;
+  color: var(--nt-yellow) !important;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dg-pop-server:hover {
+  background: color-mix(in srgb, var(--nt-yellow) 14%, transparent);
 }
 
 .dg-pop-foot {

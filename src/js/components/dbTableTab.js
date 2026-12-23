@@ -3,6 +3,8 @@ import { uid, target } from "../utils/dbModel.js";
 import { canEditTable, buildChanges } from "../utils/sqlGen.js";
 import { createDataGrid } from "./dataGrid.js";
 import { reviewChangesDialog, dbConfirm } from "./dbDialogs.js";
+import { createFilterField } from "./dbFilterField.js";
+import { sqlFilterItems, sqlValueCondition, andWhere } from "../utils/dbFilter.js";
 import { createResultFooter, copyAsItems, exportMenuItems, txControls } from "./dbShared.js";
 import { dbApi } from "../api.js";
 
@@ -39,6 +41,7 @@ export function createTableTab(ctx, tab) {
     onCopied: (n) => n > 1 && ctx.toast(`${n.toLocaleString("pt-BR")} células copiadas`),
     onSubmit: submit,
     onOpenFk: openFk,
+    onServerFilter: valueFilter,
     copyAsItems: (m) => copyAsItems(ctx, dialect(), m, info),
     headerMenuItems: (col) => [
       "sep",
@@ -109,8 +112,18 @@ export function createTableTab(ctx, tab) {
 
   // ---------- WHERE / ORDER BY ----------
 
-  const whereInput = el("input.dbt-filter-input", { type: "text", value: tab.where, placeholder: "ex.: status = 'ativo' AND created_date > '2026-01-01'", spellcheck: false, autocomplete: "off" });
-  const orderInput = el("input.dbt-filter-input", { type: "text", value: tab.order_by, placeholder: "ex.: created_date DESC", spellcheck: false, autocomplete: "off" });
+  const field = (label, mode, value, placeholder) =>
+    createFilterField({
+      value,
+      placeholder,
+      label,
+      lang: "sql",
+      popupHost: () => filters,
+      suggest: (text, pos) => sqlFilterItems(text, pos, { mode, columns: (info?.columns || []).map((c) => ({ name: c.name, type: c.full_type || c.type })) }),
+      onApply: () => applyFilters(),
+    });
+  const whereInput = field("WHERE", "where", tab.where, "ex.: status = 'ativo' AND created_date > '2026-01-01'");
+  const orderInput = field("ORDER BY", "order", tab.order_by, "ex.: created_date DESC");
   const applyFilters = () => {
     tab.where = whereInput.value.trim();
     tab.order_by = orderInput.value.trim();
@@ -119,24 +132,11 @@ export function createTableTab(ctx, tab) {
     total = null;
     load();
   };
-  for (const inp of [whereInput, orderInput]) {
-    // Antes do Enter/Esc abaixo: o autocomplete consome essas teclas quando está aberto.
-    ctx.attachColumnComplete?.(inp, () => info?.columns.map((c) => c.name) || []);
-    inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        applyFilters();
-      } else if (e.key === "Escape" && inp.value) {
-        inp.value = "";
-        applyFilters();
-      }
-    });
-  }
   const filters = el(
     "div.dbt-filters",
     {},
-    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-filter"), "WHERE"), whereInput),
-    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-arrow-down-wide-short"), "ORDER BY"), orderInput),
+    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-filter"), "WHERE"), whereInput.root),
+    el("label.dbt-filter", {}, el("span.dbt-filter-label", {}, icon("fa-solid fa-arrow-down-wide-short"), "ORDER BY"), orderInput.root),
   );
 
   const footer = createResultFooter();
@@ -290,7 +290,18 @@ export function createTableTab(ctx, tab) {
   function serverFilter(cell) {
     const col = dialect().quote(cell.column.name);
     const cond = cell.value === null ? `${col} IS NULL` : `${col} = ${dialect().literal(cell.value, cell.column.kind)}`;
-    whereInput.value = whereInput.value.trim() ? `(${whereInput.value.trim()}) AND ${cond}` : cond;
+    whereInput.value = andWhere(whereInput.value, cond);
+    applyFilters();
+  }
+
+  let lastValue = null; // { column, base, where }: outro valor na mesma coluna troca o anterior
+
+  /** Valor não encontrado no filtro local → condição no WHERE. */
+  function valueFilter(column, text) {
+    const cond = sqlValueCondition(dialect(), column, text);
+    const base = lastValue?.column === column.name && lastValue.where === whereInput.value ? lastValue.base : whereInput.value;
+    whereInput.value = andWhere(base, cond);
+    lastValue = { column: column.name, base, where: whereInput.value };
     applyFilters();
   }
 

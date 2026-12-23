@@ -53,6 +53,7 @@ const SKIP = Symbol("skip");
  *  - editable: permite editar (o host decide pela PK/conexão)
  *  - showMenu(x, y, items): menu de contexto do host (formato de http.js/showMenu)
  *  - cellMenuItems(ctx) / headerMenuItems(col): itens extras do host
+ *  - onServerFilter(col, texto): filtra no servidor pelo valor não encontrado no filtro local
  *  - onChange(): alterações pendentes mudaram
  *  - onStatus({ rows, total, selection, pending }): rodapé
  *  - onError(message)
@@ -739,6 +740,7 @@ export function createDataGrid(opts = {}) {
       title: `Filtro local de "${col.name}"`,
       items: model.distinct(c),
       selected: model.filters.get(c) || null,
+      onServerFilter: opts.onServerFilter && ((text) => opts.onServerFilter(col, text)),
       onChange: (set) => {
         model.setFilter(c, set);
         resetSelection();
